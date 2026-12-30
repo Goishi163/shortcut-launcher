@@ -619,10 +619,11 @@ namespace ShortcutLauncher
         {
             if (OwnedForms.Length > 0) return;
             NativeMethods.UnregisterHotKey(Handle, HotkeyId); // 入力欄で現在のキーも受け取れるように
-            using (var dialog = new SettingsForm(_data.HotkeyModifiers, _data.HotkeyKey, ExportData, ImportData))
+            using (var dialog = new SettingsForm(_data.HotkeyEnabled, _data.HotkeyModifiers, _data.HotkeyKey, ExportData, ImportData))
             {
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
+                    _data.HotkeyEnabled = dialog.HotkeyEnabled;
                     _data.HotkeyModifiers = dialog.HotkeyModifiers;
                     _data.HotkeyKey = dialog.HotkeyKey;
                     Save();
@@ -795,10 +796,11 @@ namespace ShortcutLauncher
             base.OnHandleDestroyed(e);
         }
 
+        /// <summary>呼び出しキーを使う設定なら登録する。他のアプリと重なって使えないときだけ false。</summary>
         private bool RegisterHotkey()
         {
             HelpForm.Hotkey = HotkeyText();
-            return NativeMethods.RegisterHotKey(Handle, HotkeyId,
+            return !_data.HotkeyEnabled || NativeMethods.RegisterHotKey(Handle, HotkeyId,
                 (uint)_data.HotkeyModifiers | NativeMethods.MOD_NOREPEAT, (uint)_data.HotkeyKey);
         }
 
@@ -826,7 +828,7 @@ namespace ShortcutLauncher
                     _data.TrayNoticeShown = true;
                     Save();
                     _tray.ShowBalloonTip(5000, AppTitle,
-                        "常駐しています。" + HotkeyText() + " で開きます。終了は右クリックから。", ToolTipIcon.Info);
+                        "常駐しています。" + (_data.HotkeyEnabled ? HotkeyText() + " か、" : "") + "このアイコンのクリックで開きます。終了は右クリックから。", ToolTipIcon.Info);
                 }
             }
             base.OnFormClosing(e);

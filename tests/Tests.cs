@@ -62,11 +62,12 @@ internal static class Tests
         string path = Path.Combine(dir, "sub", "s.json"), warn;
         var store = new DataStore(path);
         Check("first run empty", store.Load(out warn).Shortcuts.Count == 0 && warn == null);
-        var d = new AppData { HotkeyKey = 0x41 };
+        var d = new AppData { HotkeyKey = 0x41, HotkeyEnabled = true };
+        Check("hotkey off by default", !new AppData().HotkeyEnabled);
         d.Shortcuts.Add(Item("日本語 \"q\"", @"C:\あ\b.exe", "k", 3));
         store.Save(d);
         var r = store.Load(out warn);
-        Check("round trip", warn == null && r.HotkeyKey == 0x41 && r.Shortcuts.Count == 1 &&
+        Check("round trip", warn == null && r.HotkeyEnabled && r.HotkeyKey == 0x41 && r.Shortcuts.Count == 1 &&
             r.Shortcuts[0].Name == "日本語 \"q\"" && r.Shortcuts[0].Target == @"C:\あ\b.exe" && r.Shortcuts[0].LaunchCount == 3);
         d.Shortcuts.Add(Item("two"));
         store.Save(d);
@@ -89,7 +90,7 @@ internal static class Tests
         File.WriteAllText(path, "{\"hotkeyModifiers\":6,\"hotkeyKey\":75,\"trayNoticeShown\":true,\"shortcuts\":[{\"name\":\"A\",\"target\":\"a.exe\",\"launchCount\":2},{\"name\":\"B\",\"target\":\"b.exe\"}]}");
         var store = new DataStore(path);
         var d = store.Load(out warn);
-        Check("v1.0 data", warn == null && d.Shortcuts.Count == 2 && d.Groups.Count == 0 && d.Shortcuts[0].Group == "" && d.HotkeyKey == 75);
+        Check("v1.0 data", warn == null && d.Shortcuts.Count == 2 && d.Groups.Count == 0 && d.Shortcuts[0].Group == "" && d.HotkeyKey == 75 && !d.HotkeyEnabled);
         d.AddGroup("仕事"); d.AddGroup(" Play "); d.AddGroup("play"); d.AddGroup(" ");
         Check("add, trim, dedupe", string.Join(",", d.Groups) == "仕事,Play");
         d.MoveTo(d.Shortcuts[0], "PLAY");

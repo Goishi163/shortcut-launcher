@@ -288,10 +288,13 @@ namespace ShortcutLauncher
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "ShortcutLauncher";
 
+        private readonly CheckBox _useHotkey = new CheckBox { Text = "キーを押して画面を呼び出す", AutoSize = true };
         private readonly TextBox _hotkey = new TextBox { ReadOnly = true, BackColor = SystemColors.Window };
+        private readonly Label _hint = new Label { AutoSize = true, ForeColor = Color.DimGray };
         private readonly CheckBox _startup = new CheckBox { Text = "Windowsの起動時に自動で常駐する", AutoSize = true };
         private readonly bool _startupBefore;
 
+        public bool HotkeyEnabled { get { return _useHotkey.Checked; } }
         public int HotkeyModifiers { get; private set; }
         public int HotkeyKey { get; private set; }
 
@@ -299,15 +302,26 @@ namespace ShortcutLauncher
 
         /// <param name="export">「エクスポート」が押されたとき。引数は親にするウィンドウ。</param>
         /// <param name="import">「インポート」が押されたとき。</param>
-        public SettingsForm(int modifiers, int key, Action<IWin32Window> export, Action<IWin32Window> import) : base("設定", 360)
+        public SettingsForm(bool useHotkey, int modifiers, int key, Action<IWin32Window> export, Action<IWin32Window> import)
+            : base("設定", 360)
         {
             HotkeyModifiers = modifiers;
             HotkeyKey = key;
             _hotkey.Text = Describe(modifiers, key);
+            _useHotkey.Checked = _hotkey.Enabled = useHotkey;
+            _hotkey.BackColor = useHotkey ? SystemColors.Window : SystemColors.Control;
+            _useHotkey.CheckedChanged += (s, e) =>
+            {
+                _hotkey.Enabled = _useHotkey.Checked;
+                _hotkey.BackColor = _useHotkey.Checked ? SystemColors.Window : SystemColors.Control;
+                _hint.Text = HintText;
+            };
+            _hint.Text = HintText;
             _startupBefore = _startup.Checked = ReadStartup();
 
-            AddRow("呼び出しキー", _hotkey);
-            AddRow(null, new Label { Text = "クリックして使いたいキーを押してください。", AutoSize = true, ForeColor = Color.DimGray });
+            AddRow("呼び出しキー", _useHotkey);
+            AddRow(null, _hotkey);
+            AddRow(null, _hint);
             AddRow(null, _startup);
 
             var exportButton = MakeButton("エクスポート...");
@@ -316,6 +330,16 @@ namespace ShortcutLauncher
             importButton.Click += (s, e) => import(this);
             AddRow("登録内容", Row(exportButton, importButton));
             AddOkCancel(Accept);
+        }
+
+        private string HintText
+        {
+            get
+            {
+                return _useHotkey.Checked
+                    ? "欄をクリックして、キーを押してください。"
+                    : "右下の稲妻アイコンのクリックで開きます。";
+            }
         }
 
         public static string Describe(int modifiers, int key)

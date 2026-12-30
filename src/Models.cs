@@ -65,10 +65,12 @@ namespace ShortcutLauncher
 
         [DataMember(Name = "hotkeyModifiers", Order = 0)] public int HotkeyModifiers = DefaultModifiers;
         [DataMember(Name = "hotkeyKey", Order = 1)] public int HotkeyKey = DefaultKey;
-        [DataMember(Name = "trayNoticeShown", Order = 2)] public bool TrayNoticeShown;
+        /// <summary>呼び出しキーを使うか。項目のない古いデータでも false になる。</summary>
+        [DataMember(Name = "hotkeyEnabled", Order = 2)] public bool HotkeyEnabled;
+        [DataMember(Name = "trayNoticeShown", Order = 3)] public bool TrayNoticeShown;
         /// <summary>グループ名の一覧(表示順)。</summary>
-        [DataMember(Name = "groups", Order = 3)] public List<string> Groups = new List<string>();
-        [DataMember(Name = "shortcuts", Order = 4)] public List<ShortcutItem> Shortcuts = new List<ShortcutItem>();
+        [DataMember(Name = "groups", Order = 4)] public List<string> Groups = new List<string>();
+        [DataMember(Name = "shortcuts", Order = 5)] public List<ShortcutItem> Shortcuts = new List<ShortcutItem>();
 
         [OnDeserializing]
         private void SetDefaults(StreamingContext context)
