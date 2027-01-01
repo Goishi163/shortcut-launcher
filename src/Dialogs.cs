@@ -95,6 +95,7 @@ namespace ShortcutLauncher
     {
         private readonly ShortcutItem _item;
         private readonly TextBox _target = new TextBox();
+        private string _autoName;
         private readonly TextBox _name = new TextBox();
         private readonly TextBox _keywords = new TextBox();
         private readonly ComboBox _group = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown };
@@ -123,6 +124,7 @@ namespace ShortcutLauncher
 
             AddRow("場所 / URL", _target);
             AddRow(null, Row(file, folder));
+            AddRow(null, new Label { Text = "この画面にドラッグ&&ドロップしても入力できます。", AutoSize = true, ForeColor = Color.DimGray });
             AddRow("名前", _name);
             AddRow("キーワード", _keywords);
             AddRow("グループ", _group);
@@ -130,27 +132,48 @@ namespace ShortcutLauncher
             AddRow("作業フォルダ", _dir);
             AddRow(null, _admin);
             AddOkCancel(Accept);
+
+            AllowDrop = true;
+            DragEnter += (s, e) => e.Effect = DropData.HasFiles(e.Data) || DroppedUrl(e.Data) != null ? DropData.Effect(e) : DragDropEffects.None;
+            DragDrop += (s, e) => Receive(e.Data);
+        }
+
+        private static ShortcutItem DroppedUrl(IDataObject data)
+        {
+            var item = DropData.TextItem(data);
+            return item == null || item.IsText ? null : item;
+        }
+
+        private void Receive(IDataObject data)
+        {
+            if (!DropData.HasFiles(data)) { var url = DroppedUrl(data); if (url != null) Fill(url); return; }
+            var files = DropData.Files(data);
+            if (files.Length == 1) Fill(ShortcutFactory.FromPath(files[0]));
+            // ドロップの処理中に待つとエクスプローラーまで止まるので、終わってから出す。
+            else if (files.Length > 1)
+                Post(() => MessageBox.Show(this, "この画面で入力できるのは 1 つだけです。\nまとめて登録するときは、一覧の画面へドロップしてください。",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Information));
         }
 
         private void PickFile()
         {
             using (var d = new OpenFileDialog { Filter = "すべてのファイル|*.*", DereferenceLinks = false })
-                if (d.ShowDialog(this) == DialogResult.OK) Fill(d.FileName);
+                if (d.ShowDialog(this) == DialogResult.OK) Fill(ShortcutFactory.FromPath(d.FileName));
         }
 
         private void PickFolder()
         {
             using (var d = new FolderBrowserDialog())
-                if (d.ShowDialog(this) == DialogResult.OK) Fill(d.SelectedPath);
+                if (d.ShowDialog(this) == DialogResult.OK) Fill(ShortcutFactory.FromPath(d.SelectedPath));
         }
 
-        private void Fill(string path)
+        private void Fill(ShortcutItem picked)
         {
-            var picked = ShortcutFactory.FromPath(path);
             _target.Text = picked.Target;
             _args.Text = picked.Arguments;
             _dir.Text = picked.WorkingDirectory;
-            if (_name.Text.Trim().Length == 0) _name.Text = picked.Name;
+            // 選び直したときは、前に自動で入れた名前も入れ替える。手で直した名前は残す。
+            if (_name.Text.Trim().Length == 0 || _name.Text == _autoName) _name.Text = _autoName = picked.Name;
         }
 
         private void Accept()
@@ -220,9 +243,8 @@ namespace ShortcutLauncher
             AddRow("グループ", _group);
 
             AllowDrop = true;
-            DragEnter += (s, e) => e.Effect = !e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.None
-                : (e.AllowedEffect & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy & e.AllowedEffect;
-            DragDrop += (s, e) => Attach(e.Data.GetData(DataFormats.FileDrop) as string[]);
+            DragEnter += (s, e) => e.Effect = DropData.HasFiles(e.Data) ? DropData.Effect(e) : DragDropEffects.None;
+            DragDrop += (s, e) => Attach(DropData.Files(e.Data));
             AddOkCancel(Accept);
         }
 
@@ -234,7 +256,7 @@ namespace ShortcutLauncher
 
         private void Attach(string[] paths)
         {
-            foreach (var p in paths ?? new string[0])
+            foreach (var p in paths)
                 if (!_files.Items.Contains(p) && PathProbe.DirectoryExists(p) != true) _files.Items.Add(p); // フォルダは貼り付けられないので除く
         }
 

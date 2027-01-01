@@ -27,6 +27,7 @@ namespace ShortcutLauncher
         private string _group; // 表示中のグループ。null はすべて、"" は未分類。
         private int _dropIndex = -1; // ドラッグ中にマウスが乗っているグループ
         private DragDropEffects _dropEffect;
+        private bool _dropHint; // ドロップを受け取れることを画面に出しているか
         private Point _dragStart;
         private IntPtr _previousWindow; // 貼り付け先として戻る、直前に使っていたウィンドウ
         private bool _opening; // 起動の依頼中。二重に起動しないため。
@@ -442,7 +443,8 @@ namespace ShortcutLauncher
         private void RefreshStatus()
         {
             if (_opening) SetStatus("共有フォルダに接続しています...");
-            else SetStatus(_list.Items.Count + (Searching ? " / " + _data.Shortcuts.Count : "") + " 件");
+            else SetStatus(_list.Items.Count + (Searching ? " / " + _data.Shortcuts.Count : "") + " 件" +
+                           (Searching || _data.Shortcuts.Count == 0 ? "" : "  (ドラッグ&ドロップで登録)"));
         }
 
         private void SetStatus(string text) { _status.Text = text; }
@@ -894,12 +896,21 @@ namespace ShortcutLauncher
             _groups.Invalidate();
         }
 
+        /// <summary>登録できるものが画面の上にある間、一覧に色を付けて下の欄で知らせる。null で元に戻す。</summary>
+        private void ShowDropHint(string text)
+        {
+            if (text == null && !_dropHint) return;
+            _dropHint = text != null;
+            _list.BackColor = _empty.BackColor = text == null ? BackColor : Color.FromArgb(239, 246, 255);
+            _status.ForeColor = text == null ? Color.DimGray : Color.FromArgb(37, 99, 235);
+            if (text == null) RefreshStatus(); else SetStatus(text);
+        }
+
         protected override void OnDragEnter(DragEventArgs e)
         {
-            // リンクとして受け取り、元のファイルは動かさない。ブラウザによってはコピーしか許可しない。
             if (DraggedItem(e.Data) != null) _dropEffect = DragDropEffects.Move;
-            else if (!e.Data.GetDataPresent(DataFormats.FileDrop) && DroppedItem(e.Data) == null) _dropEffect = DragDropEffects.None;
-            else _dropEffect = (e.AllowedEffect & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy & e.AllowedEffect;
+            else if (!DropData.HasFiles(e.Data) && DropData.TextItem(e.Data) == null) _dropEffect = DragDropEffects.None;
+            else _dropEffect = DropData.Effect(e);
             OnDragOver(e);
             base.OnDragEnter(e);
         }
@@ -911,12 +922,18 @@ namespace ShortcutLauncher
             if (moving && index >= 0 && GroupAt(index).Key == null) index = -1; // 「すべて」へは移動できない
             e.Effect = moving && index < 0 ? DragDropEffects.None : _dropEffect;
             SetDropIndex(_dropEffect == DragDropEffects.None ? -1 : index);
+            if (!moving && _dropEffect != DragDropEffects.None)
+            {
+                string group = index >= 0 ? GroupAt(index).Key : _group;
+                ShowDropHint("離すと" + (string.IsNullOrEmpty(group) ? "" : "「" + group + "」に") + "登録します");
+            }
             base.OnDragOver(e);
         }
 
         protected override void OnDragLeave(EventArgs e)
         {
             SetDropIndex(-1);
+            ShowDropHint(null);
             base.OnDragLeave(e);
         }
 
@@ -924,6 +941,7 @@ namespace ShortcutLauncher
         {
             int index = _dropIndex;
             SetDropIndex(-1);
+            ShowDropHint(null);
             string group = (index >= 0 ? GroupAt(index).Key : _group) ?? "";
 
             var moved = DraggedItem(e.Data);
@@ -931,24 +949,12 @@ namespace ShortcutLauncher
             if (moved != null) { if (index >= 0) MoveItem(moved, group); }
             else
             {
-                var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (files != null) foreach (var f in files) items.Add(ShortcutFactory.FromPath(f));
-                else { var item = DroppedItem(e.Data); if (item != null) items.Add(item); }
+                if (DropData.HasFiles(e.Data)) foreach (var f in DropData.Files(e.Data)) items.Add(ShortcutFactory.FromPath(f));
+                else { var item = DropData.TextItem(e.Data); if (item != null) items.Add(item); }
                 foreach (var item in items) item.Group = group;
                 if (items.Count > 0) AddItems(items);
             }
             base.OnDragDrop(e);
-        }
-
-        /// <summary>ドロップされた文字が URL ならリンク、それ以外なら文字列の項目にする。</summary>
-        private static ShortcutItem DroppedItem(IDataObject data)
-        {
-            var text = data.GetData(DataFormats.UnicodeText) as string;
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            Uri uri;
-            bool url = text.Trim().IndexOfAny(new[] { ' ', '\n' }) < 0 && Uri.TryCreate(text.Trim(), UriKind.Absolute, out uri) &&
-                       (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-            return url ? ShortcutFactory.FromText(text) : ShortcutFactory.FromSnippet(text);
         }
     }
 }
