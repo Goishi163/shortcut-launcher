@@ -22,8 +22,10 @@ namespace ShortcutLauncher
         private static readonly Regex Attribute = Create(@"([\w:\-]+)\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))");
         private static readonly Regex Comment = Create(@"<!--.*?-->");
         private static readonly Regex SvgText = Create(@"<text\b[^>]*>(.*?)</text>");
+        private static readonly Regex SvgShape = Create(@"<(?:rect|circle|ellipse|line|polyline|polygon|path|use|image)\b");
         private static readonly Regex Tag = Create(@"<[^>]*>");
-        private static readonly Regex AppArgument = Create(@"--app=(?:""([^""]+)""|([^\s""]+))");
+        private static readonly Regex Argument = Create(@"(?:[^\s""]+|""[^""]*"")+");
+        private static readonly Regex Browser = Create(@"(?:^|[\\/])(?:msedge|chrome|brave|vivaldi|opera|firefox)(?:_proxy)?(?:\.exe)?$");
 
         private static Regex Create(string pattern)
         {
@@ -33,13 +35,32 @@ namespace ShortcutLauncher
         /// <summary>HTML ファイルを開く項目なら、そのファイルのパスを返す。違えば null。</summary>
         public static string PathOf(ShortcutItem item)
         {
-            string path = item.Target;
-            if (item.Arguments.IndexOf("--app=", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                // ブラウザのアプリ表示で開く指定。 msedge.exe --app="file:///C:/a.html"
-                var m = AppArgument.Match(item.Arguments);
-                path = m.Groups[1].Value + m.Groups[2].Value;
-            }
+            return IsBrowser(item) ? BrowserArguments(item).Select(HtmlPath).FirstOrDefault(p => p != null) : HtmlPath(item.Target);
+        }
+
+        /// <summary>
+        /// Windows に聞くとブラウザのアイコンになってしまう項目なら、見分けるためのキーを返す。違えば null。
+        /// HTML のほか、ブラウザで特定のページやアプリを開くショートカットも含む。
+        /// </summary>
+        public static string KeyOf(ShortcutItem item)
+        {
+            string html = PathOf(item);
+            if (html != null || !IsBrowser(item)) return html;
+            return BrowserArguments(item).Any(a => ShortcutFactory.IsUrl(a) || a.StartsWith("--app-id=", StringComparison.OrdinalIgnoreCase))
+                ? item.Target + "\n" + item.Arguments : null;
+        }
+
+        private static bool IsBrowser(ShortcutItem item) { return item.Arguments.Length > 0 && Browser.IsMatch(item.Target); }
+
+        /// <summary>引数を 1 つずつに分け、引用符と --app= を外す。</summary>
+        private static IEnumerable<string> BrowserArguments(ShortcutItem item)
+        {
+            return Argument.Matches(item.Arguments).Cast<Match>().Select(m => m.Value.Replace("\"", ""))
+                .Select(a => a.StartsWith("--app=", StringComparison.OrdinalIgnoreCase) ? a.Substring(6) : a);
+        }
+
+        private static string HtmlPath(string path)
+        {
             if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
             {
                 Uri uri;
@@ -47,7 +68,7 @@ namespace ShortcutLauncher
                 path = uri.LocalPath;
             }
             else if (ShortcutFactory.IsUrl(path)) return null;
-            return new[] { ".html", ".htm", ".xhtml" }.Any(x => path.EndsWith(x, StringComparison.OrdinalIgnoreCase))
+            return new[] { ".html", ".htm", ".xhtml", ".shtml", ".mht", ".mhtml" }.Any(x => path.EndsWith(x, StringComparison.OrdinalIgnoreCase))
                 ? Environment.ExpandEnvironmentVariables(path) : null;
         }
 
@@ -73,10 +94,10 @@ namespace ShortcutLauncher
                 byte[] data = Load(href, Path.GetDirectoryName(path));
                 if (data == null || data.Length == 0) continue;
                 string text = SvgMark(data);
-                if (text != null) { if (text.Length > 0) mark = mark ?? text; continue; }
+                if (text != null) { mark = mark ?? text; continue; }
                 attributes.TryGetValue("sizes", out sizes);
                 var size = Regex.Match(sizes ?? "", @"^\d{1,4}");
-                found.Add(new KeyValuePair<int, byte[]>(size.Success ? int.Parse(size.Value) : touch ? 180 : 32, data));
+                found.Add(new KeyValuePair<int, byte[]>(size.Success ? int.Parse(size.Value) : touch ? 180 : IsSvg(data) ? 64 : 32, data));
             }
             images = found.OrderByDescending(x => x.Key).Select(x => x.Value).ToList();
         }
@@ -90,7 +111,7 @@ namespace ShortcutLauncher
             var used = new HashSet<int>();
             foreach (var item in items)
             {
-                string path = PathOf(item);
+                string path = KeyOf(item);
                 if (path == null || result.ContainsKey(path)) continue;
                 uint hash = 2166136261;
                 foreach (char c in path.ToUpperInvariant()) hash = unchecked((hash ^ c) * 16777619);
@@ -173,14 +194,19 @@ namespace ShortcutLauncher
             }
         }
 
-        /// <summary>SVG でなければ null。SVG だが 1、2 文字の文字だけを取り出せないときは空文字。</summary>
+        public static bool IsSvg(byte[] data)
+        {
+            return Encoding.UTF8.GetString(data, 0, Math.Min(data.Length, 4096)).IndexOf("<svg", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>1、2 文字の文字だけでできた SVG なら、その文字。違えば null。</summary>
         private static string SvgMark(byte[] data)
         {
-            string head = Encoding.UTF8.GetString(data, 0, Math.Min(data.Length, 1024));
-            if (head.IndexOf("<svg", StringComparison.OrdinalIgnoreCase) < 0) return null;
-            var m = SvgText.Match(Encoding.UTF8.GetString(data));
-            string text = WebUtility.HtmlDecode(Tag.Replace(m.Groups[1].Value, "")).Trim();
-            return new StringInfo(text).LengthInTextElements <= 2 ? text : "";
+            if (!IsSvg(data)) return null;
+            string svg = Encoding.UTF8.GetString(data);
+            if (SvgShape.IsMatch(svg) || SvgText.Matches(svg).Count != 1) return null;
+            string text = WebUtility.HtmlDecode(Tag.Replace(SvgText.Match(svg).Groups[1].Value, "")).Trim();
+            return text.Length > 0 && new StringInfo(text).LengthInTextElements <= 2 ? text : null;
         }
     }
 }

@@ -4,7 +4,7 @@
 
 ## 使い方
 
-1. [ShortcutLauncher.exe をダウンロード](https://github.com/Goishi163/shortcut-launcher/raw/main/dist/ShortcutLauncher.exe)し、好きなフォルダに置いて起動します(インストール不要)。
+1. [ShortcutLauncher.zip をダウンロード](https://github.com/Goishi163/shortcut-launcher/raw/main/dist/ShortcutLauncher.zip)して展開し、中の `ShortcutLauncher.exe` を好きなフォルダに置いて起動します(インストール不要)。
 2. 登録したいものをウィンドウにドラッグ&ドロップするか、「追加」から登録します。
 3. タスクトレイの稲妻のアイコンをクリックして呼び出し、文字を入力して `Enter` で起動します。
 

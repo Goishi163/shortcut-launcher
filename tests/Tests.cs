@@ -285,7 +285,7 @@ internal static class Tests
         check("relative", "<LINK HREF='img/%E3%82%A2%20%E3%82%A4%E3%82%B3%E3%83%B3.png?v=1' REL='icon'>", 1, null);
         check("emoji svg", "<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>\">", 0, "📊");
         check("escaped svg", "<link rel='icon' href='data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%3E%3Ctext%3E%F0%9F%93%9D%3C/text%3E%3C/svg%3E'>", 0, "📝");
-        check("shape svg", "<link rel=icon href=\"data:image/svg+xml,<svg><circle r='4'/></svg>\">", 0, null);
+        check("shape svg", "<link rel=icon href=\"data:image/svg+xml,<svg><circle r='4'/></svg>\">", 1, null);
         check("remote, missing, broken", "<link rel=icon href='https://example.com/a.png'><link rel=icon href='//srv/s/a.png'><link rel=icon href='\\\\srv\\s\\a.png'><link rel=icon href='no.png'><link rel=icon href='data:image/png;base64,@@'>", 0, null);
         check("commented", "<!-- <link rel=icon href='data:image/png;base64," + png + "'> -->", 0, null);
         check("unclosed", "<link rel=icon href='" + new string('a', 200000), 0, null);
@@ -295,7 +295,14 @@ internal static class Tests
         app.Arguments = "--app=\"file:///C:/x/a.html\"";
         Check("html app", HtmlIcon.PathOf(app) == @"C:\x\a.html");
         app.Arguments = "--app=https://example.com/";
-        Check("url app", HtmlIcon.PathOf(app) == null);
+        Check("url app", HtmlIcon.PathOf(app) == null && HtmlIcon.KeyOf(app) != null);
+        foreach (var args in new[] { "\"C:\\x y\\a.html\"", "--profile-directory=Default \"--app=C:\\x y\\a.html\"", "--new-window file:///C:/x%20y/a.html" })
+        {
+            app.Arguments = args;
+            Check("browser args " + args, HtmlIcon.PathOf(app) == @"C:\x y\a.html");
+        }
+        app.Arguments = "--inprivate";
+        Check("plain browser", HtmlIcon.KeyOf(app) == null);
         var colors = HtmlIcon.AssignColors(Enumerable.Range(0, 30).Select(n => Item("x", @"C:\x\" + n + ".html")), 12);
         Check("colors", colors.Count == 30 && colors.Values.GroupBy(c => c).All(g => g.Count() <= 3) && colors.Values.Take(12).Distinct().Count() == 12);
         Check("bad ico", HtmlIcon.LargestIcon(new byte[] { 0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 255, 255, 255, 255, 22, 0, 0, 0, 0 }) == null);

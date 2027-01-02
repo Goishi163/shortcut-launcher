@@ -41,7 +41,7 @@ namespace ShortcutLauncher
             _startHidden = startHidden;
             _icons = new IconCache(Post, _list.Invalidate);
 
-            Text = AppTitle;
+            Text = AppTitle + " " + Application.ProductVersion;
             Icon = LoadIcon(SystemInformation.IconSize);
             Font = SystemFonts.MessageBoxFont;
             _nameFont = new Font(Font.FontFamily, Font.Size + 1.5f);

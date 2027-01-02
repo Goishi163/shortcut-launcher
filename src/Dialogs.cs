@@ -411,6 +411,17 @@ namespace ShortcutLauncher
                 return k != null && string.Equals(k.GetValue(RunValue) as string, StartupCommand, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>自動常駐が設定されていれば、今の exe を起動するように直す。</summary>
+        public static void MoveStartup()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                    if (k != null && k.GetValue(RunValue) != null) k.SetValue(RunValue, StartupCommand);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is IOException) { }
+        }
+
         private static void WriteStartup(bool enabled)
         {
             using (var k = Registry.CurrentUser.CreateSubKey(RunKey))

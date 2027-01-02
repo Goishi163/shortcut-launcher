@@ -15,7 +15,7 @@ namespace ShortcutLauncher
             bool first;
             using (var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName, out first))
             {
-                if (!first)
+                if (!first && !OldVersion.Replace())
                 {
                     // 2 つ目の起動では、常駐中のウィンドウを前に出して終わる。
                     NativeMethods.AllowSetForegroundWindow(-1);

@@ -45,19 +45,24 @@ namespace ShortcutLauncher
             _loaded = loaded;
         }
 
-        /// <summary>UI スレッドから呼ぶ。未取得なら null を返し、裏で読み込む。HTML は、指定されたアイコンがない間は名前から作る。</summary>
+        /// <summary>UI スレッドから呼ぶ。未取得なら null を返し、裏で読み込む。ブラウザで開く項目は、固有のアイコンがない間は名前から作る。</summary>
         public Action<Graphics, Rectangle> Get(ShortcutItem item)
         {
-            string html = HtmlIcon.PathOf(item);
-            var app = html == null ? InstalledApp.Match(item.Arguments) : Match.Empty;
-            string target = html ?? (app.Success ? item.Target + "\n" + item.Arguments : item.Target);
+            string html = HtmlIcon.PathOf(item), key = HtmlIcon.KeyOf(item);
+            string target = key ?? item.Target;
+            var tile = key == null ? null : Tile(HtmlIcon.Initial(item.Name), key);
             Action<Graphics, Rectangle> icon;
-            if (_icons.TryGetValue(target, out icon)) return icon ?? (html != null ? Tile(HtmlIcon.Initial(item.Name), html) : null);
+            if (_icons.TryGetValue(target, out icon)) return icon ?? tile;
             _icons[target] = null;
-            if (html != null)
+            if (key != null)
             {
-                (PathProbe.IsNetwork(html) ? _network : _local).Add(() => LoadAndPost(target, () => LoadHtml(html), true));
-                return Tile(HtmlIcon.Initial(item.Name), html);
+                if (html != null) (PathProbe.IsNetwork(html) ? _network : _local).Add(() => LoadAndPost(target, () => LoadHtml(html), true));
+                else
+                {
+                    string browser = item.Target, arguments = item.Arguments;
+                    _local.Add(() => LoadAndPost(target, () => LoadInstalledApp(browser, arguments), true));
+                }
+                return tile;
             }
             string path = Environment.ExpandEnvironmentVariables(item.Target);
             if (PathProbe.IsNetwork(path))
@@ -66,8 +71,7 @@ namespace ShortcutLauncher
                 _local.Add(() => LoadAndPost(target, () => LoadByName(path), false));
                 _network.Add(() => LoadAndPost(target, () => LoadExisting(path), true));
             }
-            else _local.Add(() => LoadAndPost(target, () => (app.Success ? LoadInstalledApp(path, item.Arguments, app.Groups[1].Value) : null)
-                                                          ?? LoadExisting(path) ?? LoadByName(path), true));
+            else _local.Add(() => LoadAndPost(target, () => LoadExisting(path) ?? LoadByName(path), true));
             return null;
         }
 
@@ -75,9 +79,7 @@ namespace ShortcutLauncher
         {
             Action<Graphics, Rectangle> icon = null;
             try { icon = load(); }
-            catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException ||
-                                       ex is NotSupportedException || ex is RegexMatchTimeoutException ||
-                                       ex is System.Runtime.InteropServices.ExternalException) { }
+            catch (Exception) { } // 中身の壊れたファイルもある。アイコンのためにアプリを止めない。
             if (icon == null) return;
             _post(() =>
             {
@@ -132,9 +134,23 @@ namespace ShortcutLauncher
             foreach (var data in images)
             {
                 var image = Decode(data);
-                if (image != null) return Draw(image);
+                if (image != null) return DrawVisible(image, path);
             }
             return mark == null ? null : Tile(mark, path);
+        }
+
+        /// <summary>白だけの絵柄は白い一覧の上では見えないので、色付きの四角に重ねる。</summary>
+        private Action<Graphics, Rectangle> DrawVisible(Bitmap image, string key)
+        {
+            var draw = Draw(image);
+            for (int y = 0; y < image.Height; y += 2)
+                for (int x = 0; x < image.Width; x += 2)
+                {
+                    var c = image.GetPixel(x, y);
+                    if (c.A > 60 && c.GetBrightness() < 0.9f) return draw;
+                }
+            var tile = Tile("", key);
+            return (g, box) => { tile(g, box); draw(g, Rectangle.Inflate(box, -box.Width / 6, -box.Height / 6)); };
         }
 
         /// <summary>画像を読み、一覧に出すのに十分な大きさへ縮める。読めない形式なら null。</summary>
@@ -143,6 +159,7 @@ namespace ShortcutLauncher
             const int max = 128;
             try
             {
+                if (HtmlIcon.IsSvg(data)) return SvgImage.Render(data, max);
                 bool ico = data.Length > 22 && data[0] == 0 && data[1] == 0 && data[2] == 1 && data[3] == 0;
                 if (ico) data = HtmlIcon.LargestIcon(data);
                 if (data == null) return null;
@@ -174,14 +191,16 @@ namespace ShortcutLauncher
         private static readonly Regex InstalledApp = new Regex(@"--app-id=([a-p]{32})\b", RegexOptions.CultureInvariant);
 
         /// <summary>Edge や Chrome に「アプリとしてインストール」したサイトは、ブラウザが保存したアイコンを使う。</summary>
-        private static Action<Graphics, Rectangle> LoadInstalledApp(string browser, string arguments, string id)
+        private static Action<Graphics, Rectangle> LoadInstalledApp(string browser, string arguments)
         {
+            var id = InstalledApp.Match(arguments);
+            if (!id.Success) return null;
             string vendor = browser.IndexOf("msedge", StringComparison.OrdinalIgnoreCase) >= 0 ? @"Microsoft\Edge"
                 : browser.IndexOf("chrome", StringComparison.OrdinalIgnoreCase) >= 0 ? @"Google\Chrome" : null;
             if (vendor == null) return null;
             var profile = Regex.Match(arguments, @"--profile-directory=(?:""([^""\\/:]+)""|([^\s""\\/:]+))");
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), vendor, "User Data",
-                profile.Success ? profile.Groups[1].Value + profile.Groups[2].Value : "Default", "Web Applications", "_crx_" + id);
+                profile.Success ? profile.Groups[1].Value + profile.Groups[2].Value : "Default", "Web Applications", "_crx_" + id.Groups[1].Value);
             if (!Directory.Exists(folder)) return null;
             foreach (var file in Directory.GetFiles(folder, "*.ico"))
             {
