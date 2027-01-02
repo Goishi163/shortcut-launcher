@@ -9,7 +9,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.IO.Compression" />
-    <Compile Include="../src/Models.cs;../src/SearchEngine.cs;../src/DataStore.cs;../src/ShortcutFactory.cs;../src/Launcher.cs;../src/PathProbe.cs;../src/HelpText.cs;../src/Transfer.cs" />
+    <Compile Include="../src/Models.cs;../src/SearchEngine.cs;../src/DataStore.cs;../src/ShortcutFactory.cs;../src/Launcher.cs;../src/PathProbe.cs;../src/HtmlIcon.cs;../src/HelpText.cs;../src/Transfer.cs" />
     <EmbeddedResource Include="../src/Help.txt" LogicalName="Help.txt" />
   </ItemGroup>
 </Project>

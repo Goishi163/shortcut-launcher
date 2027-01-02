@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.ComTypes;
@@ -30,7 +31,7 @@ internal static class Tests
     {
         string dir = Path.Combine(Path.GetTempPath(), "slt-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        try { Search(); Store(dir); Groups(dir); Snippets(dir); Factory(dir); Network(); Transfers(dir); Help(); Start(); }
+        try { Search(); Store(dir); Groups(dir); Snippets(dir); Factory(dir); Html(dir); Network(); Transfers(dir); Help(); Start(); }
         finally { Directory.Delete(dir, true); }
         Console.WriteLine((_count - _failed) + "/" + _count + " passed");
         return _failed == 0 ? 0 : 1;
@@ -264,6 +265,41 @@ internal static class Tests
         string b1 = store.NewBackupPath(now); File.WriteAllText(b1, "");
         Check("backup names", store.NewBackupPath(now) != b1);
         Check("still loads", new DataStore(Path.Combine(dir, "none.json")).Load(out warn).Shortcuts.Count == 0);
+    }
+
+    private static void Html(string dir)
+    {
+        string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        byte[] bytes = Convert.FromBase64String(png);
+        Directory.CreateDirectory(Path.Combine(dir, "img"));
+        File.WriteAllBytes(Path.Combine(dir, "img", "ア イコン.png"), bytes);
+        List<byte[]> images; string mark, path = Path.Combine(dir, "a.html");
+        Action<string, string, int, string> check = (name, html, count, expected) =>
+        {
+            File.WriteAllText(path, html);
+            HtmlIcon.Read(path, out images, out mark);
+            Check("html " + name, images.Count == count && mark == expected);
+        };
+        check("none", "<html><head><title>x</title><link rel=stylesheet href=a.css></head>", 0, null);
+        check("data png", "<link rel=\"shortcut icon\" href=\"data:image/png;base64," + png + "\">", 1, null);
+        check("relative", "<LINK HREF='img/%E3%82%A2%20%E3%82%A4%E3%82%B3%E3%83%B3.png?v=1' REL='icon'>", 1, null);
+        check("emoji svg", "<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>\">", 0, "📊");
+        check("escaped svg", "<link rel='icon' href='data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%3E%3Ctext%3E%F0%9F%93%9D%3C/text%3E%3C/svg%3E'>", 0, "📝");
+        check("shape svg", "<link rel=icon href=\"data:image/svg+xml,<svg><circle r='4'/></svg>\">", 0, null);
+        check("remote, missing, broken", "<link rel=icon href='https://example.com/a.png'><link rel=icon href='//srv/s/a.png'><link rel=icon href='\\\\srv\\s\\a.png'><link rel=icon href='no.png'><link rel=icon href='data:image/png;base64,@@'>", 0, null);
+        check("commented", "<!-- <link rel=icon href='data:image/png;base64," + png + "'> -->", 0, null);
+        check("unclosed", "<link rel=icon href='" + new string('a', 200000), 0, null);
+        Check("html paths", HtmlIcon.PathOf(Item("a", @"C:\x\a.HTM")) == @"C:\x\a.HTM" && HtmlIcon.PathOf(Item("a", "file:///C:/x/a%20b.html")) == @"C:\x\a b.html" &&
+            HtmlIcon.PathOf(Item("a", "https://example.com/a.html")) == null && HtmlIcon.PathOf(Item("a", @"C:\a.docx")) == null);
+        var app = Item("a", @"C:\p\msedge.exe");
+        app.Arguments = "--app=\"file:///C:/x/a.html\"";
+        Check("html app", HtmlIcon.PathOf(app) == @"C:\x\a.html");
+        app.Arguments = "--app=https://example.com/";
+        Check("url app", HtmlIcon.PathOf(app) == null);
+        var colors = HtmlIcon.AssignColors(Enumerable.Range(0, 30).Select(n => Item("x", @"C:\x\" + n + ".html")), 12);
+        Check("colors", colors.Count == 30 && colors.Values.GroupBy(c => c).All(g => g.Count() <= 3) && colors.Values.Take(12).Distinct().Count() == 12);
+        Check("bad ico", HtmlIcon.LargestIcon(new byte[] { 0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 255, 255, 255, 255, 22, 0, 0, 0, 0 }) == null);
+        Check("initial", HtmlIcon.Initial("【業務】日報") == "業" && HtmlIcon.Initial("todo") == "T" && HtmlIcon.Initial("--") == "?");
     }
 
     private static void Help()

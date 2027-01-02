@@ -1,5 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Windows.Forms;
 
 namespace ShortcutLauncher
 {
@@ -30,6 +32,41 @@ namespace ShortcutLauncher
                 case Glyph.Ungrouped: DrawFolder(g, Gray, false); break;
             }
             g.Restore(state);
+        }
+
+        private static readonly Color[] TileColors =
+        {
+            Color.FromArgb(220, 38, 38), Color.FromArgb(194, 65, 12), Color.FromArgb(161, 98, 7), Color.FromArgb(77, 124, 15),
+            Color.FromArgb(4, 120, 87), Color.FromArgb(14, 116, 144), Color.FromArgb(29, 78, 216), Color.FromArgb(109, 40, 217),
+            Color.FromArgb(162, 28, 175), Color.FromArgb(190, 24, 93), Color.FromArgb(71, 85, 105), Color.FromArgb(120, 53, 15)
+        };
+
+        public static int TileColorCount { get { return TileColors.Length; } }
+
+        /// <summary>色付きの四角に文字か絵文字を 1、2 文字入れる。</summary>
+        public static void DrawTile(Graphics g, string text, int color, Rectangle bounds)
+        {
+            text = text.Replace("\uFE0F", ""); // 絵文字の表示指定。四角い記号が出ることがある。
+            bool emoji = text.Length > 0 && !char.IsLetterOrDigit(text, 0);
+            var state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            g.TranslateTransform(bounds.X, bounds.Y);
+            g.ScaleTransform(bounds.Width / 32f, bounds.Height / 32f);
+            using (var fill = new SolidBrush(TileColors[color]))
+            using (var tile = Round(1, 1, 30, 30, 6)) g.FillPath(fill, tile);
+            if (!emoji)
+                using (var font = new Font(SystemFonts.MessageBoxFont.Name, text.Length > 1 ? 13 : 18, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var format = new StringFormat(StringFormat.GenericTypographic)
+                    { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip })
+                    g.DrawString(text, font, Brushes.White, new RectangleF(0, 1, 32, 32), format);
+            g.Restore(state);
+            if (!emoji) return;
+            // 絵文字は GDI+ の文字描画だと欠けることがあるので、GDI で描く。
+            using (var font = new Font("Segoe UI Emoji", bounds.Height * 0.56f, FontStyle.Regular, GraphicsUnit.Pixel))
+                TextRenderer.DrawText(g, text, font, bounds, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoClipping);
         }
 
         private static GraphicsPath Round(float x, float y, float w, float h, float r)

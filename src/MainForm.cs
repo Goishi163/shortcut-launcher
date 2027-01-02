@@ -261,11 +261,12 @@ namespace ShortcutLauncher
             int size = Px(32), left = r.Left + Px(14);
             var box = new Rectangle(left, r.Top + (r.Height - size) / 2, size, size);
             if (item.IsText) Glyphs.Draw(e.Graphics, item.Attachments.Count > 0 ? Glyph.TextWithFile : Glyph.Text, box);
-            else if (ShortcutFactory.IsUrl(item.Target)) Glyphs.Draw(e.Graphics, Glyph.Link, box);
             else
             {
-                var icon = _icons.Get(item.Target);
-                if (icon != null) e.Graphics.DrawIcon(icon, box);
+                bool link = HtmlIcon.PathOf(item) == null && ShortcutFactory.IsUrl(item.Target);
+                var icon = link ? null : _icons.Get(item);
+                if (link) Glyphs.Draw(e.Graphics, Glyph.Link, box);
+                else if (icon != null) icon(e.Graphics, box);
             }
 
             int x = left + size + Px(12), w = r.Right - x - Px(12);
@@ -422,6 +423,7 @@ namespace ShortcutLauncher
         private void RefreshList(ShortcutItem select = null)
         {
             RefreshGroups();
+            _icons.SetItems(_data.Shortcuts);
             bool searching = Searching;
             var source = searching || _group == null ? _data.Shortcuts : _data.Shortcuts.FindAll(s => s.Group == _group);
             List<ShortcutItem> result = SearchEngine.Search(source, _search.Text);
